@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>重複組合せシミュレーター（夜空の花火・完全修正版）</title>
+    <style>
+        /* 基本スタイル（昼モード） */
+        body {
+            font-family: 'Helvetica Neue', Arial, 'Hiragino Kaku Gothic ProN', sans-serif;
+            background-color: #f0f3f6;
+            color: #333;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+            margin: 0;
+            -webkit-tap-highlight-color: transparent;
+            position: relative;
+        }
+        h1 { font-size: 24px; color: #2c3e50; margin-bottom: 15px; text-align: center; }
+        
+        /* 🎆 コンプリート時の夜空モード（超軽量・フリーズ原因を完全排除） */
+        body.complete-mode {
+            background-color: #111111 !important; /* 確実な黒 */
+            color: #ffffff !important;
+        }
+        body.complete-mode h1 {
+            color: #f1c40f !important; /* タイトルを金色に */
+        }
+        body.complete-mode .math-insight,
+        body.complete-mode .collection-container,
+        body.complete-mode .config-container,
+        body.complete-mode .status-container {
+            background: #222222 !important; /* パネルを暗めのグレーにしてフリーズを防止 */
+            color: #ffffff !important;
+            border: 1px solid #444444 !important;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.5) !important;
+        }
+        body.complete-mode .seq-box,
+        body.complete-mode .collection-grid {
+            background: #000000 !important;
+            border-color: #333333 !important;
+        }
+        body.complete-mode .collection-item {
+            background: #333333 !important;
+            color: #ffffff !important;
+            border-color: #555555 !important;
+        }
+        body.complete-mode .config-group label {
+            color: #aaaaaa !important;
+        }
+
+        /* 🎆 花火用キャンバス（pointer-events: none で絶対にクリックを邪魔しない） */
+        #fireworks-canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            pointer-events: none;
+            z-index: 9999;
+            background: transparent;
+        }
+
+        /* アプリ構成要素の基本デザイン */
+        .config-container {
+            background: white; padding: 15px 20px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.05);
+            max-width: 500px; width: 100%; box-sizing: border-box; margin-bottom: 15px;
+            display: grid; grid-template-columns: 1fr 1fr; gap: 15px;
+        }
+        .config-group { display: flex; flex-direction: column; }
+        .config-group label { font-size: 13px; font-weight: bold; color: #7f8c8d; margin-bottom: 5px; }
+        .config-group select, .config-group input {
+            padding: 8px; font-size: 15px; border: 2px solid #3498db; border-radius: 6px; font-weight: bold; text-align: center;
+        }
+
+        .main-layout {
+            display: flex; flex-direction: row; gap: 20px; max-width: 850px; width: 100%; justify-content: center; align-items: flex-start;
+        }
+        @media (max-width: 768px) { .main-layout { flex-direction: column; align-items: center; } }
+
+        .left-column { display: flex; flex-direction: column; align-items: center; width: 340px; }
+        .right-column { flex: 1; max-width: 480px; width: 100%; }
+
+        .panel-container {
+            background: #2c3e50; padding: 20px; border-radius: 20px; box-shadow: 0 10px 25px rgba(0,0,0,0.15); width: 100%; box-sizing: border-box;
+        }
+        .screen {
+            background: #ffffff; height: 130px; border-radius: 10px; display: flex; flex-direction: column; justify-content: center; align-items: center; margin-bottom: 20px; box-shadow: inset 0 3px 6px rgba(0,0,0,0.15);
+        }
+        .current-fruit { font-size: 36px; font-weight: bold; margin-bottom: 5px; }
+        .current-count { font-size: 16px; color: #333333; }
+        .success-msg { color: #27ae60; font-weight: bold; font-size: 14px; margin-top: 5px; height: 18px; }
+
+        .controls { display: grid; grid-template-columns: 75px 75px 75px; grid-template-rows: 75px 75px 75px; gap: 12px; justify-content: center; }
+        .btn {
+            background: #ecf0f1; border: none; border-radius: 12px; font-size: 26px; font-weight: bold; color: #2c3e50;
+            cursor: pointer; box-shadow: 0 5px #bdc3c7; transition: all 0.05s ease; display: flex; justify-content: center; align-items: center; user-select: none; touch-action: manipulation;
+        }
+        .btn:active { box-shadow: 0 1px #bdc3c7; transform: translateY(4px); }
+        .btn:disabled { background: #bdc3c7; color: #95a5a6; box-shadow: 0 5px #95a5a6; cursor: not-allowed; opacity: 0.5; }
+        
+        .btn-up { grid-column: 2; grid-row: 1; background: #2ecc71; color: white; box-shadow: 0 5px #27ae60; }
+        .btn-left { grid-column: 1; grid-row: 2; }
+        .btn-clear { grid-column: 2; grid-row: 2; background: #95a5a6; color: white; box-shadow: 0 5px #7f8c8d; font-size: 22px; }
+        .btn-right { grid-column: 3; grid-row: 2; }
+        .btn-down { grid-column: 2; grid-row: 3; background: #e74c3c; color: white; box-shadow: 0 5px #c0392b; }
+
+        .status-container {
+            margin-top: 15px; background: white; padding: 15px; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); width: 100%; box-sizing: border-box;
+        }
+        .status-list { max-height: 150px; overflow-y: auto; margin-bottom: 8px; }
+        .status-item { display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 15px; }
+        .status-total { border-top: 2px solid #ecf0f1; padding-top: 8px; font-weight: bold; font-size: 16px; display: flex; justify-content: space-between; align-items: center; }
+        
+        .record-btn {
+            background: #f39c12; color: white; border: none; padding: 6px 12px; border-radius: 6px; font-weight: bold; cursor: pointer; box-shadow: 0 3px #d35400; font-size: 13px;
+        }
+        .record-btn:active { box-shadow: 0 1px #d35400; transform: translateY(2px); }
+
+        .math-insight {
+            background: white; padding: 20px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); font-size: 14px; line-height: 1.6; margin-bottom: 15px; box-sizing: border-box;
+        }
+        .seq-box { background: #f8f9fa; padding: 10px; border-radius: 8px; border: 1px solid #e1e8ed; margin: 8px 0; }
+        .seq-title { font-size: 12px; color: #7f8c8d; font-weight: bold; }
+        .seq { font-family: monospace; font-weight: bold; font-size: 16px; color: #2980b9; letter-spacing: 2px; }
+        .text-maru { color: #e67e22; }
+        .text-bou { color: #9b59b6; font-size: 18px; }
+
+        .formula-card {
+            margin-top: 12px; font-weight: bold; color: #2c3e50; font-size: 15px; text-align: center; background: #e8f4f8; padding: 10px; border-radius: 6px; border: 1px dashed #3498db;
+        }
+
+        .collection-container {
+            background: white; padding: 15px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); box-sizing: border-box;
+        }
+        .collection-title { font-weight: bold; font-size: 14px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; }
+        .collection-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; max-height: 180px; overflow-y: auto; background: #f8f9fa; padding: 8px; border-radius: 6px; border: 1px solid #e1e8ed; }
+        .collection-item { background: white; border: 1px solid #dcdde1; border-radius: 4px; padding: 4px 8px; font-size: 12px; text-align: center; font-family: monospace; }
+        
+        .trash-btn {
+            background: none; border: 1px solid #e74c3c; color: #e74c3c; padding: 3px 8px; border-radius: 4px; font-size: 11px; cursor: pointer; transition: all 0.2s;
+        }
+        .trash-btn:hover { background: #e74c3c; color: white; }
+    </style>
+</head>
+<body>
+
+<canvas id="fireworks-canvas"></canvas>
+
+<h1>重複組合せシミュレーター（究極発展版）</h1>
+
+<div class="config-container">
+    <div class="config-group">
+        <label for="fruit-kind-select">🍒 果物の種類数 ($r$)</label>
+        <select id="fruit-kind-select">
+            <option value="2">2種類 (りんご, かき)</option>
+            <option value="3" selected>3種類 (＋みかん)</option>
+            <option value="4">4種類 (＋バナナ)</option>
+            <option value="5">5種類 (＋ぶどう)</option>
+        </select>
+    </div>
+    <div class="config-group">
+        <label for="total-input">🛍️ あわせて買う個数 ($n$)</label>
+        <input type="number" id="total-input" value="5" min="1" max="30">
+    </div>
+</div>
+
+<div class="main-layout">
+    <div class="left-column">
+        <div class="panel-container">
+            <div class="screen">
+                <div class="current-fruit" id="fruit-display">🍎</div>
+                <div class="current-count" id="fruit-count">選択中: 0個</div>
+                <div class="success-msg" id="success-message"></div>
+            </div>
+            
+            <div class="controls">
+                <button class="btn btn-up" id="btn-up" onclick="changeCount(1)">↑</button>
+                <button class="btn btn-left" id="btn-left" onclick="moveFruit(-1)">←</button>
+                <button class="btn btn-clear" id="btn-clear" onclick="clearCurrentCart()" title="現在の選択をクリア">🔄</button>
+                <button class="btn btn-right" id="btn-right" onclick="moveFruit(1)">→</button>
+                <button class="btn btn-down" id="btn-down" onclick="changeCount(-1)">↓</button>
+            </div>
+        </div>
+
+        <div class="status-container">
+            <div class="status-list" id="status-list-area"></div>
+            <div class="status-total">
+                <span>合計: <span id="cnt-total">0/5</span> 個</span>
+                <button class="record-btn" id="record-btn" onclick="recordCombination()">選択を記録</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="right-column">
+        <div class="math-insight">
+            <strong>💡 数学的アプローチの多面的視覚化：</strong>
+            
+            <div class="seq-box">
+                <div class="seq-title">① あなたのボタン操作履歴 (↑ と →)</div>
+                <div class="seq" id="seq-arrows">-</div>
+            </div>
+
+            <div class="seq-box">
+                <div class="seq-title">② 教科書でお馴染みの表現 (<span class="text-maru">◯</span> と <span class="text-bou">|</span> の仕切り)</div>
+                <div class="seq" id="seq-math">-</div>
+            </div>
+
+            <p style="margin: 10px 0 5px 0; font-size: 13px;">
+                どんな選び方をしても、必ず<b>「↑ (<span class="text-maru">◯</span>)」が <span id="lbl-n">5</span>回</b>、<b>「→ (<span class="text-bou">|</span>)」が <span id="lbl-r-1">2</span>回</b>の、合計 <b><span id="lbl-total-ops">7</span>枠</b>の並び替えになります。
+            </p>
+
+            <div class="formula-card">
+                計算式：<span id="txt-formula">7C2</span> = <span id="txt-calc">7×6/(2×1)</span> = <span id="txt-ans" style="color: #e74c3c; font-size: 18px;">21</span> 通り
+            </div>
+        </div>
+
+        <div class="collection-container">
+            <div class="collection-title">
+                <span>📊 見つけた組み合わせ一覧 <span id="collection-count" style="color: #2980b9; margin-left: 10px;">0 / 21 通り</span></span>
+                <button class="trash-btn" onclick="clearAllRecords()">記録をクリア</button>
+            </div>
+            <div class="collection-grid" id="collection-grid-area"></div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const allFruits = [
+        { name: "りんご", emoji: "🍎" },
+        { name: "かき",   emoji: "🍅" },
+        { name: "みかん", emoji: "🍊" },
+        { name: "バナナ", emoji: "🍌" },
+        { name: "ぶどう", emoji: "🍇" }
+    ];
+
+    let currentIdx = 0;
+    let counts = [0, 0, 0];
+    let maxTotal = 5;
+    let kindCount = 3;
+    let collectedSet = new Set();
+
+    const canvas = document.getElementById('fireworks-canvas');
+    const ctx = canvas.getContext('2d');
+    let particles = [];
+    let fireworksInterval = null;
+
+    function resizeCanvas() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    document.getElementById("fruit-kind-select").addEventListener("change", function(e) {
+        kindCount = parseInt(e.target.value);
+        resetApp();
+    });
+
+    document.getElementById("total-input").addEventListener("change", function(e) {
+        let val = parseInt(e.target.value);
+        if (isNaN(val) || val < 1) val = 5;
+        maxTotal = val;
+        e.target.value = maxTotal;
+        resetApp();
+    });
+
+    function resetApp() {
+        counts = Array(kindCount).fill(0);
+        currentIdx = 0;
+        collectedSet.clear();
+        document.getElementById("collection-grid-area").innerHTML = "";
+        stopFireworks();
+        updateUI();
+    }
+
+    function clearCurrentCart() {
+        counts = Array(kindCount).fill(0);
+        currentIdx = 0;
+        updateUI();
+    }
+
+    function clearAllRecords() {
+        if (collectedSet.size === 0) return;
+        if (confirm("これまでに記録した組み合わせをすべて消去しますか？")) {
+            collectedSet.clear();
+            document.getElementById("collection-grid-area").innerHTML = "";
+            stopFireworks();
+            updateUI();
+        }
+    }
+
+    function updateUI() {
+        const listArea = document.getElementById("status-list-area");
+        listArea.innerHTML = "";
+        for (let i = 0; i < kindCount; i++) {
+            listArea.innerHTML += `<div class="status-item"><span>${allFruits[i].emoji} ${allFruits[i].name}:</span> <span>${counts[i]} 個</span></div>`;
+        }
+
+        document.getElementById("fruit-display").innerText = allFruits[currentIdx].emoji;
+        document.getElementById("fruit-count").innerText = `${allFruits[currentIdx].name}: ${counts[currentIdx]}個`;
+        
+        const total = counts.reduce((a, b) => a + b, 0);
+        document.getElementById("cnt-total").innerText = `${total} / ${maxTotal}`;
+        
+        document.getElementById("btn-left").disabled = (currentIdx === 0);
+        document.getElementById("btn-right").disabled = (currentIdx === kindCount - 1);
+        document.getElementById("btn-up").disabled = (total >= maxTotal);
+        document.getElementById("btn-down").disabled = (counts[currentIdx] === 0);
+        
+        document.getElementById("btn-clear").disabled = (total === 0 && currentIdx === 0);
+        
+        const isComplete = (total === maxTotal);
+        document.getElementById("success-message").innerText = isComplete ? "🎉 ピッタリ選びました！" : "";
+        document.getElementById("record-btn").disabled = !isComplete;
+
+        let seqArrows = [];
+        let seqMath = [];
+        for (let i = 0; i < kindCount; i++) {
+            for (let j = 0; j < counts[i]; j++) {
+                seqArrows.push("↑");
+                seqMath.push('<span class="text-maru">◯</span>');
+            }
+            if (i < kindCount - 1) {
+                seqArrows.push("→");
+                seqMath.push('<span class="text-bou">|</span>');
+            }
+        }
+        document.getElementById("seq-arrows").innerText = seqArrows.join(" ") || "-";
+        document.getElementById("seq-math").innerHTML = seqMath.join(" ") || "-";
+
+        const n = maxTotal;
+        const r_minus_1 = kindCount - 1;
+        const totalOps = n + r_minus_1;
+
+        document.getElementById("lbl-n").innerText = n;
+        document.getElementById("lbl-r-1").innerText = r_minus_1;
+        document.getElementById("lbl-total-ops").innerText = totalOps;
+
+        let num = 1; let den = 1;
+        let calcTextTop = []; let calcTextBottom = [];
+        for (let i = 0; i < r_minus_1; i++) {
+            num *= (totalOps - i); den *= (i + 1);
+            calcTextTop.push(totalOps - i); calcTextBottom.push(i + 1);
+        }
+        const ans = num / den;
+
+        document.getElementById("txt-formula").innerText = `${totalOps}C${r_minus_1}`;
+        document.getElementById("txt-calc").innerText = `${calcTextTop.join("×")}/(${calcTextBottom.join("×")})`;
+        document.getElementById("txt-ans").innerText = ans;
+        document.getElementById("collection-count").innerText = `${collectedSet.size} / ${ans} 通り`;
+    }
+
+    function moveFruit(dir) {
+        currentIdx += dir;
+        updateUI();
+    }
+
+    function changeCount(dir) {
+        const total = counts.reduce((a, b) => a + b, 0);
+        if (dir > 0 && total >= maxTotal) return;
+        if (dir < 0 && counts[currentIdx] <= 0) return;
+        counts[currentIdx] += dir;
+        updateUI();
+    }
+
+    function recordCombination() {
+        const key = counts.join("-");
+        if (collectedSet.has(key)) {
+            alert("⚠️ その組み合わせは既に記録されています！");
+            return;
+        }
+        collectedSet.add(key);
+
+        let textParts = [];
+        for (let i = 0; i < kindCount; i++) {
+            if (counts[i] > 0) {
+                textParts.push(`${allFruits[i].emoji}${counts[i]}`);
+            }
+        }
+        
+        const grid = document.getElementById("collection-grid-area");
+        const item = document.createElement("div");
+        item.className = "collection-item";
+        item.innerText = textParts.join(" ") || "なし";
+        grid.appendChild(item);
+        grid.scrollTop = grid.scrollHeight;
+
+        updateUI();
+
+        const r_minus_1 = kindCount - 1;
+        let num = 1; let den = 1;
+        for (let i = 0; i < r_minus_1; i++) { num *= ((maxTotal + r_minus_1) - i); den *= (i + 1); }
+        const targetAns = num / den;
+
+        if (collectedSet.size === targetAns) {
+            startFireworks();
+        }
+    }
+
+    function createFirework() {
+        const x = Math.random() * canvas.width;
+        const y = canvas.height * 0.25 + Math.random() * (canvas.height * 0.3);
+        const colors = ['#FF2A6D', '#05D9E8', '#f5f6fa', '#E74C3C', '#FF007F', '#00FF66', '#FFFF00', '#FF9900', '#CC00FF'];
+        const baseColor = colors[Math.floor(Math.random() * colors.length)];
+        
+        for (let i = 0; i < 80; i++) { 
+            const angle = Math.random() * Math.PI * 2;
+            const speed = Math.random() * 5 + 1.5;
+            particles.push({
+                x: x,
+                y: y,
+                vx: Math.cos(angle) * speed,
+                vy: Math.sin(angle) * speed,
+                alpha: 1,
+                decay: Math.random() * 0.015 + 0.01,
+                color: baseColor,
+                size: Math.random() * 3 + 1
+            });
+        }
+    }
+
+    function animateFireworks() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        
+        for (let i = particles.length - 1; i >= 0; i--) {
+            let p = particles[i];
+            p.x += p.vx;
+            p.y += p.vy;
+            p.vy += 0.04;
+            p.alpha -= p.decay;
+            
+            if (p.alpha <= 0) {
+                particles.splice(i, 1);
+                continue;
+            }
+            
+            ctx.save();
+            ctx.globalAlpha = p.alpha;
+            ctx.fillStyle = p.color;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        }
+        
+        if (fireworksInterval || particles.length > 0) {
+            requestAnimationFrame(animateFireworks);
+        }
+    }
+
+    function startFireworks() {
+        if (fireworksInterval) return;
+        
+        // 🎇 bodyに最軽量の夜空モードを付与
+        document.body.classList.add('complete-mode');
+
+        createFirework();
+        fireworksInterval = setInterval(createFirework, 500);
+        animateFireworks();
+        
+        setTimeout(() => {
+            alert("👑 凄すぎる！！すべての組み合わせを完全にコンプリートしました！大正解です！");
+        }, 300);
+    }
+
+    function stopFireworks() {
+        if (fireworksInterval) {
+            clearInterval(fireworksInterval);
+            fireworksInterval = null;
+        }
+        particles = [];
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        
+        // ☀️ 夜空モードを安全に解除
+        document.body.classList.remove('complete-mode');
+    }
+
+    resetApp();
+</script>
+
+</body>
+</html>
